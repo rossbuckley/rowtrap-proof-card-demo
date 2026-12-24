@@ -20,3 +20,13 @@ def list_orders():
     with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True, row_factory=dict_row) as db:
         orders = db.execute("SELECT id, customer FROM orders ORDER BY id DESC LIMIT 10").fetchall()
     return jsonify(orders)
+
+
+@app.get("/customers")
+def list_customers():
+    """The 10 newest customers and their orders."""
+    with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True, row_factory=dict_row) as db:
+        customers = db.execute("SELECT id, name FROM customers ORDER BY id DESC LIMIT 10").fetchall()
+        for customer in customers:
+            customer["orders"] = get_orders_for_customer(db, customer["id"])
+    return jsonify(customers)
