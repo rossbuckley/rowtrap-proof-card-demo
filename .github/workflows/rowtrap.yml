@@ -18,7 +18,7 @@ env:
 
 jobs:
   gate:
-    name: N+1 gate
+    name: Rowtrap gate
     runs-on: ubuntu-24.04
     services:
       postgres:
@@ -35,7 +35,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 2
+          fetch-depth: 2 # HEAD^1 is the base branch
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
@@ -54,12 +54,20 @@ jobs:
           ./rowtrap --version
           echo "$PWD" >> "$GITHUB_PATH"
 
-      - name: Load the schema and test data
-        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -qf schema.sql
+      # Rowtrap doesn't report locks on tables created in the same run, because no deployed
+      # code can be using them yet. So the base branch's tables have to be there already.
+      - name: Apply the base branch's migrations
+        run: |
+          git worktree add --quiet "$RUNNER_TEMP/base" HEAD^1
+          python migrate.py "$RUNNER_TEMP/base/migrations"
 
-      - name: Run the tests behind Rowtrap
+      # One run checks the new migrations for dangerous locks and the tests for N+1 queries.
+      - name: Run the new migrations and the tests behind Rowtrap
         id: gate
-        run: rowtrap ci-gate --markdown-out rowtrap-report.md --json-out gate.json -- pytest -q
+        run: >-
+          rowtrap ci-gate --block-unsafe-ddl
+          --markdown-out rowtrap-report.md --json-out gate.json
+          -- sh -c "python migrate.py && pytest -q"
 
       - name: Upload structured gate report
         if: always()
