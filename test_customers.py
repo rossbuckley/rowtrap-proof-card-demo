@@ -1,8 +1,10 @@
 import os
 from pathlib import Path
+from unittest.mock import MagicMock
 from uuid import uuid4
 
 import psycopg
+import pytest
 from psycopg import sql
 
 from app import app
@@ -39,3 +41,43 @@ def test_list_customers():
         }
         for customer_id in range(1025, 1015, -1)
     ]
+
+
+@pytest.mark.parametrize(
+    ("customers", "orders", "expected"),
+    [
+        (
+            [{"id": 2, "name": "two"}, {"id": 1, "name": "one"}],
+            [
+                {"customer_id": 2, "id": 3, "total_cents": 30},
+                {"customer_id": 2, "id": 5, "total_cents": 50},
+            ],
+            [
+                {"id": 2, "name": "two", "orders": [
+                    {"id": 3, "total_cents": 30},
+                    {"id": 5, "total_cents": 50},
+                ]},
+                {"id": 1, "name": "one", "orders": []},
+            ],
+        ),
+        ([], [], []),
+    ],
+)
+def test_list_customers_batches_orders(monkeypatch, customers, orders, expected):
+    db = MagicMock()
+    db.execute.side_effect = [
+        MagicMock(fetchall=MagicMock(return_value=customers)),
+        MagicMock(fetchall=MagicMock(return_value=orders)),
+    ]
+    connection = MagicMock()
+    connection.__enter__.return_value = db
+    monkeypatch.setattr("app.psycopg.connect", lambda *args, **kwargs: connection)
+
+    response = app.test_client().get("/customers")
+
+    assert response.status_code == 200
+    assert response.get_json() == expected
+    assert db.execute.call_count == 2
+    query, parameters = db.execute.call_args_list[1].args
+    assert "customer_id = ANY(%s)" in query
+    assert parameters == ([customer["id"] for customer in customers],)
