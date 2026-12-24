@@ -12,7 +12,6 @@ You are fixing a database regression blocked by Rowtrap (`rowtrap ci-gate --bloc
 3. Apply the smallest idiomatic fix.
    - **N+1 chain:** fetch all children with one query, `WHERE col = ANY(%s)`, and group them by parent in Python. In an ORM, use its eager loading (Django `select_related`/`prefetch_related`, SQLAlchemy `selectinload`).
    - **Unsafe migration lock:** edit the migration that this PR adds. A second migration that repairs the first one still takes the lock.
-     - Start the file with `SET lock_timeout = '5s';`, so that a blocked migration gives up instead of queueing in front of other queries. Rowtrap doesn't check this, and a timeout alone doesn't clear a finding.
      - Indexes: `CREATE INDEX CONCURRENTLY` or `DROP INDEX CONCURRENTLY`, outside `BEGIN`/`COMMIT`.
      - `FOREIGN KEY` and `CHECK` constraints: add them with `NOT VALID`, then run `ALTER TABLE ... VALIDATE CONSTRAINT` as a separate statement, not in the same transaction.
      - Column type changes: add a new column and move the data over in steps, instead of `ALTER COLUMN ... TYPE`.
