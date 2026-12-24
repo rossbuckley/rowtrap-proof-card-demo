@@ -1,1 +1,1 @@
-CREATE INDEX idx_orders_customer_id ON orders (customer_id);
+CREATE INDEX CONCURRENTLY idx_orders_customer_id ON orders (customer_id);
