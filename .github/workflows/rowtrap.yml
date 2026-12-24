@@ -10,10 +10,10 @@ permissions:
   pull-requests: write # to post the Proof Card
 
 env:
-  ROWTRAP_VERSION: v1.4.1
+  ROWTRAP_VERSION: v1.4.3
   # SHA-256 of rowtrap-linux-x86_64.tar.gz, as published with the release:
-  # https://github.com/rossbuckley/rowtrap/releases/tag/v1.4.1
-  ROWTRAP_SHA256: 1455fc2750c97681a08000a1a7e173ba26bf5c5339f9d01bfffa18fccf0b973c
+  # https://github.com/rossbuckley/rowtrap/releases/tag/v1.4.3
+  ROWTRAP_SHA256: b32cba78c07e9b77ebfc0c7bdc54025ace2943bff33d76cc0eb5a9d6e266fe1a
   DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/shop_test
 
 jobs:
@@ -59,7 +59,14 @@ jobs:
 
       - name: Run the tests behind Rowtrap
         id: gate
-        run: rowtrap ci-gate --markdown-out rowtrap-report.md -- pytest -q
+        run: rowtrap ci-gate --markdown-out rowtrap-report.md --json-out gate.json -- pytest -q
+
+      - name: Upload structured gate report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rowtrap-gate
+          path: gate.json
 
       # The report goes out exactly as Rowtrap wrote it. Every run adds a new comment;
       # earlier ones are never edited.

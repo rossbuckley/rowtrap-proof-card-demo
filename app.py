@@ -7,6 +7,13 @@ from psycopg.rows import dict_row
 app = Flask(__name__)
 
 
+def get_orders_for_customer(conn, customer_id):
+    return conn.execute(
+        "SELECT id, total_cents FROM orders WHERE customer_id = %s ORDER BY id",
+        (customer_id,),
+    ).fetchall()
+
+
 @app.get("/orders")
 def list_orders():
     """The 10 newest orders."""
