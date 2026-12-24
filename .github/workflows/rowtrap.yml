@@ -1,0 +1,74 @@
+name: Rowtrap
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: write # to post the Proof Card
+
+env:
+  ROWTRAP_VERSION: v1.4.1
+  # SHA-256 of rowtrap-linux-x86_64.tar.gz, as published with the release:
+  # https://github.com/rossbuckley/rowtrap/releases/tag/v1.4.1
+  ROWTRAP_SHA256: 1455fc2750c97681a08000a1a7e173ba26bf5c5339f9d01bfffa18fccf0b973c
+  DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/shop_test
+
+jobs:
+  gate:
+    name: N+1 gate
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: shop_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements.txt
+
+      - name: Download Rowtrap and verify its checksum
+        run: |
+          archive=rowtrap-linux-x86_64.tar.gz
+          release="https://github.com/rossbuckley/rowtrap/releases/download/${ROWTRAP_VERSION}"
+          mkdir -p "$RUNNER_TEMP/rowtrap"
+          cd "$RUNNER_TEMP/rowtrap"
+          curl -fsSL --retry 3 -O "$release/$archive" -O "$release/$archive.sha256"
+          echo "$ROWTRAP_SHA256  $archive" | sha256sum --check --strict
+          test "$(awk '{print $1}' "$archive.sha256")" = "$ROWTRAP_SHA256"
+          tar -xzf "$archive"
+          ./rowtrap --version
+          echo "$PWD" >> "$GITHUB_PATH"
+
+      - name: Load the schema and test data
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -qf schema.sql
+
+      - name: Run the tests behind Rowtrap
+        id: gate
+        run: rowtrap ci-gate --markdown-out rowtrap-report.md -- pytest -q
+
+      # The report goes out exactly as Rowtrap wrote it. Every run adds a new comment;
+      # earlier ones are never edited.
+      - name: Post the Proof Card
+        if: >-
+          !cancelled() && steps.gate.outcome != 'skipped'
+          && github.event_name == 'pull_request'
+          && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: gh pr comment "$PR_URL" --body-file rowtrap-report.md
